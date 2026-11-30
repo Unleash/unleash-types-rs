@@ -428,8 +428,10 @@ pub struct ClientFeature {
     pub strategies: Option<Vec<Strategy>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variants: Option<Vec<Variant>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub dependencies: Option<Vec<FeatureDependency>>,
+    #[cfg(feature = "advanced-rules")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled_rule: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
