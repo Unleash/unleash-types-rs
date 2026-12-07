@@ -91,10 +91,14 @@ mod tests {
             "value": "bob",
         });
 
-        let constraint: Constraint = serde_json::from_value(string_constraint).unwrap();
+        let constraint: Constraint = serde_json::from_value(string_constraint.clone()).unwrap();
         assert_eq!(
             constraint.operator,
             Operator::Unknown("STRING_IS_IP_ADDRESS".into())
+        );
+        assert_eq!(
+            serde_json::to_value(&constraint).unwrap()["operator"],
+            string_constraint["operator"]
         );
     }
 
