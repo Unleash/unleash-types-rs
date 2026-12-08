@@ -34,6 +34,7 @@ pub struct Query {
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "wasm-types", derive(Tsify))]
+#[cfg_attr(feature = "wasm-types", tsify(type = "string"))]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Operator {
@@ -57,6 +58,7 @@ pub enum Operator {
     SemverGte,
     #[serde(rename = "REGEX")]
     RegexMatch,
+    #[serde(untagged)]
     Unknown(String),
 }
 
@@ -260,6 +262,7 @@ pub struct Strategy {
     )]
     pub parameters: Option<HashMap<String, String>>,
     #[serde(serialize_with = "serialize_option_vec")]
+    #[cfg_attr(feature = "wasm-types", tsify(optional))]
     pub variants: Option<Vec<StrategyVariant>>,
 }
 
@@ -311,8 +314,19 @@ pub struct Override {
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 pub struct Payload {
     #[serde(rename = "type")]
-    pub payload_type: String,
+    pub payload_type: PayloadType,
     pub value: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "wasm-types", derive(Tsify))]
+#[cfg_attr(feature = "openapi", derive(ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum PayloadType {
+    Json,
+    Csv,
+    String,
+    Number,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -335,14 +349,36 @@ pub struct Variant {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "wasm-types", derive(Tsify))]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "StrategyVariantInput")]
 pub struct StrategyVariant {
     pub name: String,
     pub weight: i32,
+    pub weight_type: WeightType,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload: Option<Payload>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stickiness: Option<String>,
+    pub stickiness: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StrategyVariantInput {
+    name: String,
+    weight: i32,
+    weight_type: Option<WeightType>,
+    payload: Option<Payload>,
+    stickiness: Option<String>,
+}
+
+impl From<StrategyVariantInput> for StrategyVariant {
+    fn from(input: StrategyVariantInput) -> Self {
+        Self {
+            name: input.name,
+            weight: input.weight,
+            weight_type: input.weight_type.unwrap_or(WeightType::Variable),
+            payload: input.payload,
+            stickiness: input.stickiness.unwrap_or_else(|| "default".into()),
+        }
+    }
 }
 
 impl PartialOrd for Variant {
@@ -428,6 +464,7 @@ pub struct ClientFeature {
     pub strategies: Option<Vec<Strategy>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variants: Option<Vec<Variant>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dependencies: Option<Vec<FeatureDependency>>,
     #[cfg(feature = "advanced-rules")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -704,7 +741,10 @@ mod tests {
     use serde_qs::Config;
     use std::{fs::File, io::BufReader, path::PathBuf};
 
-    use super::{ClientFeatures, Constraint, DeltaEvent, Operator, Segment, Strategy};
+    use super::{
+        ClientFeatures, Constraint, DeltaEvent, Operator, PayloadType, Segment, Strategy,
+        StrategyVariant, WeightType,
+    };
     use crate::client_features::Context;
     use test_case::test_case;
 
@@ -1115,6 +1155,41 @@ mod tests {
             .first()
             .unwrap();
         assert_eq!(strategy.variants.as_ref().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn strategy_variant_normalizes_legacy_fields_and_preserves_explicit_values() {
+        let variant: StrategyVariant = serde_json::from_value(serde_json::json!({
+            "name": "blue",
+            "weight": 500,
+            "stickiness": null
+        }))
+        .unwrap();
+        assert_eq!(variant.weight_type, WeightType::Variable);
+        assert_eq!(variant.stickiness, "default");
+        assert_eq!(
+            serde_json::to_value(variant).unwrap(),
+            serde_json::json!({
+                "name": "blue",
+                "weight": 500,
+                "weightType": "variable",
+                "stickiness": "default"
+            })
+        );
+
+        let value = serde_json::json!({
+            "name": "green",
+            "weight": 500,
+            "weightType": "fix",
+            "stickiness": "userId",
+            "payload": { "type": "json", "value": "{}" }
+        });
+        let variant: StrategyVariant = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            variant.payload.as_ref().unwrap().payload_type,
+            PayloadType::Json
+        );
+        assert_eq!(serde_json::to_value(variant).unwrap(), value);
     }
 
     #[test]
