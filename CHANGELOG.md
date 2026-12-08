@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/Unleash/unleash-types-rs/compare/v0.16.4...v0.17.0) - 2026-12-08
+
+### ⚙️ Miscellaneous Tasks
+- [**breaking**] unify client-features payload ([#169](https://github.com/unleash/unleash-types-rs/issues/169)) (by @sighphyre) - #169
+
+### Contributors
+
+* @sighphyre
+
 ## [0.16.4](https://github.com/Unleash/unleash-types-rs/compare/v0.16.3...v0.16.4) - 2026-11-30
 
 ### 🚀 Features
