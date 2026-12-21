@@ -38,3 +38,8 @@ test-case = "3.4.1"
 [[bench]]
 name = "impact-metrics"
 harness = false
+
+[[bench]]
+name = "fingerprint"
+harness = false
+required-features = ["hashes"]
