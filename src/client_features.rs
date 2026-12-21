@@ -11,7 +11,7 @@ use tsify::Tsify;
 #[cfg(feature = "openapi")]
 use utoipa::{IntoParams, ToSchema};
 #[cfg(feature = "hashes")]
-use xxhash_rust::xxh3::xxh3_128;
+use xxhash_rust::xxh3::{xxh3_128, xxh3_64};
 
 use crate::{Deduplicate, Merge, Upsert};
 
@@ -571,6 +571,36 @@ pub struct ClientFeatures {
     pub meta: Option<Meta>,
 }
 
+/// Preserve cache order for both client responses and the environment fingerprint.
+pub fn referenced_segments<'a>(
+    features: &[ClientFeature],
+    segments: Option<&'a [Segment]>,
+) -> Option<impl Iterator<Item = &'a Segment> + use<'a>> {
+    let segments = segments?;
+
+    let mut required = std::collections::HashSet::new();
+
+    for feature in features {
+        let Some(strategies) = &feature.strategies else {
+            continue;
+        };
+        for strategy in strategies {
+            let Some(seg_ids) = &strategy.segments else {
+                continue;
+            };
+            for &id in seg_ids {
+                required.insert(id);
+            }
+        }
+    }
+
+    if required.is_empty() {
+        return None;
+    }
+
+    Some(segments.iter().filter(move |s| required.contains(&s.id)))
+}
+
 #[cfg(feature = "hashes")]
 impl ClientFeatures {
     ///
@@ -580,6 +610,20 @@ impl ClientFeatures {
         serde_json::to_string(self)
             .map(|s| xxh3_128(s.as_bytes()))
             .map(|xxh_hash| base64::prelude::BASE64_URL_SAFE.encode(xxh_hash.to_le_bytes()))
+    }
+
+    pub fn fingerprint(&self) -> Result<u64, serde_json::Error> {
+        let mut buffer = Vec::new();
+        for feature in self.features.clone() {
+            serde_json::to_writer(&mut buffer, &feature).unwrap()
+        }
+        for segment in referenced_segments(&self.features, self.segments.as_deref())
+            .into_iter()
+            .flatten()
+        {
+            serde_json::to_writer(&mut buffer, segment).unwrap()
+        }
+        Ok(xxh3_64(&buffer))
     }
 }
 
@@ -1331,5 +1375,17 @@ mod tests {
         assert!(serialized.contains("REGEX"));
         let deserialized: Constraint = serde_json::from_str(&serialized).unwrap();
         assert_eq!(deserialized.operator, Operator::RegexMatch);
+    }
+
+    #[test]
+    #[cfg(feature = "hashes")]
+    pub fn fingerprints_stay_consistent() {
+        let features: ClientFeatures =
+            serde_json::from_reader(read_file("./examples/nuno-response.json".into()).unwrap())
+                .unwrap();
+        assert_eq!(
+            features.fingerprint().expect("Failed to write fingerprint"),
+            14068209363994172572
+        )
     }
 }
